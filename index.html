@@ -119,7 +119,7 @@
       <div class="row">
         <input type="text" id="srvPath" placeholder="/path (default /)">
         <label style="font-size:13px;color:var(--dim)"><input type="checkbox" id="srvSecure"> wss / https</label>
-        <label style="font-size:13px;color:var(--dim)"><input type="checkbox" id="noStun" checked> no STUN</label>
+        <label style="font-size:13px;color:var(--dim)"><input type="checkbox" id="noStun"> no STUN</label>
       </div>
     </div>
   </details>
@@ -195,7 +195,7 @@
       $("srvPort").value = saved.port || "";
       $("srvPath").value = saved.path || "";
       $("srvSecure").checked = !!saved.secure;
-      $("noStun").checked = (typeof saved.noStun === "boolean") ? saved.noStun : true;
+      $("noStun").checked = (typeof saved.noStun === "boolean") ? saved.noStun : false;
     }
     ["channel","srvHost","srvPort","srvPath","srvSecure","noStun"].forEach((id) => {
       $(id).addEventListener("input", saveSettings);
