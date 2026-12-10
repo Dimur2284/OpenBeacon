@@ -122,7 +122,15 @@
         <label style="font-size:13px;color:var(--dim)"><input type="checkbox" id="noStun"> no STUN</label>
       </div>
     </div>
-  </details>
+        <p class="hint" style="margin:12px 0 4px">TURN relay — only needed when a direct path fails. Leave blank to skip.</p>
+      <div class="row">
+        <input type="text" id="turnUrl" placeholder="turn:HOST:3478">
+      </div>
+      <div class="row">
+        <input type="text" id="turnUser" placeholder="turn username">
+        <input type="password" id="turnPass" placeholder="turn password">
+      </div>
+    </details>
 
   <div class="log" id="log"></div>
 
@@ -181,7 +189,10 @@
         port: $("srvPort").value,
         path: $("srvPath").value.trim(),
         secure: $("srvSecure").checked,
-        noStun: $("noStun").checked
+        noStun: $("noStun").checked,
+        turnUrl: $("turnUrl").value.trim(),
+        turnUser: $("turnUser").value.trim(),
+        turnPass: $("turnPass").value
       }));
     } catch (_) {}
   }
@@ -196,6 +207,9 @@
       $("srvPath").value = saved.path || "";
       $("srvSecure").checked = !!saved.secure;
       $("noStun").checked = (typeof saved.noStun === "boolean") ? saved.noStun : false;
+      $("turnUrl").value  = saved.turnUrl  || "";
+      $("turnUser").value = saved.turnUser || "";
+      $("turnPass").value = saved.turnPass || "";
     }
     ["channel","srvHost","srvPort","srvPath","srvSecure","noStun"].forEach((id) => {
       $(id).addEventListener("input", saveSettings);
@@ -216,6 +230,19 @@
   }
 
   function watchPc(pc, tag){
+    // Log the PEER's candidates too. PeerJS feeds them straight into
+    // addIceCandidate, so wrapping it is the only place we can see them.
+    if (pc && !pc.__candWrapped){
+      pc.__candWrapped = true;
+      const __origAdd = pc.addIceCandidate.bind(pc);
+      pc.addIceCandidate = (c) => {
+        if (c && c.candidate) log(tag + " REMOTE cand: " + c.candidate);
+        else if (c) log(tag + " REMOTE end-of-candidates");
+        return __origAdd(c);
+      };
+    }
+
+
     if (!pc){ log(tag + ": no peerConnection handle", "warn"); return; }
     // addEventListener, NEVER the on* properties: PeerJS owns those, and
     // overwriting onicecandidate silently stops candidate relay.
@@ -351,9 +378,23 @@
       opts.path = $("srvPath").value.trim() || "/";
       opts.secure = $("srvSecure").checked;
     }
-    if ($("noStun") && $("noStun").checked){
-      opts.config = { iceServers: [] };
+    const iceServers = [];
+    if (!($("noStun") && $("noStun").checked)){
+      iceServers.push({ urls: [
+        "stun:stun.l.google.com:19302",
+        "stun:stun1.l.google.com:19302"
+      ]});
     }
+    const tUrl  = $("turnUrl")  ? $("turnUrl").value.trim()  : "";
+    const tUser = $("turnUser") ? $("turnUser").value.trim() : "";
+    const tPass = $("turnPass") ? $("turnPass").value        : "";
+    if (tUrl && tUser && tPass){
+      // TURN is the fallback ICE reaches for when a direct path fails.
+      iceServers.push({ urls: tUrl, username: tUser, credential: tPass });
+      log("ICE: STUN" + (iceServers.length > 1 ? " + TURN via " + tUrl : " only"));
+    }
+    if (iceServers.length) opts.config = { iceServers };
+    else if ($("noStun") && $("noStun").checked) opts.config = { iceServers: [] };
     return opts;
   }
 
