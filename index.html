@@ -1,0 +1,590 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Receiver — listen</title>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<style>
+  :root{
+    --bg:#0a0e13; --panel:#121821; --panel2:#18202b; --line:#232e3b;
+    --txt:#e9eff6; --dim:#8593a3; --acc:#43d9c7; --acc-dim:#1f7f75;
+    --red:#f2686b; --amber:#f0bd4f; --green:#5ad48c;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0;padding:28px 18px 64px;min-height:100vh;
+    font:15px/1.55 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    color:var(--txt);
+    background:
+      radial-gradient(900px 480px at 88% -8%, rgba(67,217,199,.10), transparent 62%),
+      radial-gradient(700px 420px at 0% 0%, rgba(120,90,255,.08), transparent 60%),
+      var(--bg);
+  }
+  .wrap{max-width:560px;margin:0 auto;display:grid;gap:16px}
+  header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+  h1{font-size:17px;margin:0;font-weight:650;letter-spacing:.2px}
+  h1 small{display:block;font-weight:400;font-size:12.5px;color:var(--dim);letter-spacing:0;margin-top:2px}
+  .badge{font-size:12px;font-weight:600;padding:5px 11px;border-radius:999px;
+         border:1px solid var(--line);color:var(--dim);background:var(--panel);white-space:nowrap}
+  .badge[data-state="live"]{color:#06231d;background:var(--acc);border-color:transparent}
+  .badge[data-state="connecting"]{color:#2a1f00;background:var(--amber);border-color:transparent}
+  .badge[data-state="error"]{color:#2a0808;background:var(--red);border-color:transparent}
+  .card{background:linear-gradient(180deg,var(--panel),var(--panel2));
+        border:1px solid var(--line);border-radius:14px;padding:16px}
+  .card h2{margin:0 0 12px;font-size:11.5px;text-transform:uppercase;letter-spacing:.09em;
+           color:var(--dim);font-weight:650}
+  .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+  input[type=text],input[type=number]{
+    flex:1 1 180px;min-width:0;background:#0d131b;border:1px solid var(--line);color:var(--txt);
+    padding:10px 12px;border-radius:10px;font:inherit;outline:none}
+  input[type=text]:focus,input[type=number]:focus{
+    border-color:var(--acc-dim);box-shadow:0 0 0 3px rgba(67,217,199,.10)}
+  button{font:inherit;font-weight:600;border:1px solid var(--line);background:#1b2431;color:var(--txt);
+         padding:10px 15px;border-radius:10px;cursor:pointer;transition:.15s;white-space:nowrap}
+  button:hover:not(:disabled){border-color:#33455a;background:#22303f}
+  button:disabled{opacity:.4;cursor:not-allowed}
+  button.primary{background:var(--acc);color:#06231d;border-color:transparent}
+  button.primary:hover:not(:disabled){background:#57e6d4}
+  .hint{font-size:12.5px;color:var(--dim);margin:10px 0 0}
+  .hint code{background:#0d131b;border:1px solid var(--line);padding:1px 6px;border-radius:6px;
+             font-size:12px;color:#b8c6d6}
+  .slider{display:flex;align-items:center;gap:10px;flex:0 0 auto}
+  .slider input[type=range]{width:120px;accent-color:var(--acc)}
+  .slider span{font-size:12px;color:var(--dim);min-width:56px}
+  .bigplay{display:flex;align-items:center;justify-content:center;gap:10px;
+           width:100%;padding:16px;font-size:15.5px}
+  .version{display:flex;align-items:center;gap:12px;justify-content:center;padding:4px 0}
+  .bars{display:flex;align-items:flex-end;gap:3px;height:26px}
+  .bars i{display:block;width:4px;border-radius:2px;background:var(--acc-dim);
+          height:6px;transition:height .1s linear}
+  details{border:1px solid var(--line);border-radius:12px;background:#101721;padding:0 14px}
+  details summary{cursor:pointer;padding:12px 0;font-size:12.5px;color:var(--dim);
+                  font-weight:600;list-style:none}
+  details summary::-webkit-details-marker{display:none}
+  details summary:before{content:"▸ ";color:var(--acc)}
+  details[open] summary:before{content:"▾ "}
+  details .body{padding:0 0 14px;display:grid;gap:10px}
+  .log{font:12px/1.6 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:#9fb0c2;
+       background:#0b1017;border:1px solid var(--line);border-radius:12px;padding:10px 12px;
+       max-height:160px;overflow:auto;white-space:pre-wrap;word-break:break-word}
+  .log .error{color:var(--red)}
+  .log .warn{color:var(--amber)}
+  .hidden{display:none !important}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <h1>Receiver<small>listens to a broadcaster</small></h1>
+    <span class="badge" id="badge" data-state="idle">Idle</span>
+  </header>
+
+  <section class="card">
+    <h2>Channel</h2>
+    <div class="row">
+      <input type="text" id="channel" value="" placeholder="room code from the transmitter" autocomplete="off">
+      <button class="primary" id="connectBtn">Connect</button>
+      <button id="disconnectBtn" disabled>Disconnect</button>
+    </div>
+    <p class="hint">Paste the room code shown on <code>transmitter.html</code>.
+      <button type="button" id="diagBtn" style="margin-left:8px">Run diagnostics</button></p>
+  </section>
+
+  <section class="card">
+    <h2>Output</h2>
+    <div class="version">
+      <div class="bars" id="bars"></div>
+      <span class="hint" style="margin:0" id="levelText">no signal</span>
+    </div>
+    <div class="row" style="margin-top:12px">
+      <button class="bigplay primary" id="playBtn" disabled>⏸ Pause</button>
+      <div class="slider">
+        <input type="range" id="vol" min="0" max="1" step="0.01" value="1">
+        <span>volume</span>
+      </div>
+    </div>
+    <p class="hint">Browsers block autoplay until you interact with the page — the Connect click usually covers it. If it stays silent, press Pause/Play once.</p>
+  </section>
+
+  <details>
+    <summary>Advanced — custom PeerJS signalling server</summary>
+    <div class="body">
+      <p class="hint" style="margin:0">Only needed if the transmitter uses one. Leave empty for the public PeerJS broker.</p>
+      <div class="row">
+        <input type="text" id="srvHost" placeholder="host (blank = cloud)">
+        <input type="number" id="srvPort" placeholder="443" style="flex:0 0 110px">
+      </div>
+      <div class="row">
+        <input type="text" id="srvPath" placeholder="/path (default /)">
+        <label style="font-size:13px;color:var(--dim)"><input type="checkbox" id="srvSecure"> wss / https</label>
+        <label style="font-size:13px;color:var(--dim)"><input type="checkbox" id="noStun" checked> no STUN</label>
+      </div>
+    </div>
+  </details>
+
+  <div class="log" id="log"></div>
+
+  <audio id="audio" autoplay playsinline></audio>
+
+</div>
+
+<script>
+(() => {
+  "use strict";
+
+  const $ = (id) => document.getElementById(id);
+  const PREFIX = "syntx-mic-";
+
+  const S = { peer:null, conn:null, call:null, analyser:null, ctx:null, raf:0,
+              want:false, retry:0, retryTimer:null };
+
+  function log(msg, kind){
+    const d = document.createElement("div");
+    if (kind) d.className = kind;
+    d.textContent = "[" + new Date().toLocaleTimeString() + "] " + msg;
+    $("log").appendChild(d);
+    $("log").scrollTop = $("log").scrollHeight;
+  }
+
+  function setBadge(state, text){
+    const b = $("badge");
+    b.dataset.state = state;
+    b.textContent = text;
+  }
+
+  function slugify(s){
+    return String(s || "").trim().toLowerCase()
+      .replace(/[^a-z0-9-]+/g, "-")
+      .replace(/-+/g, "-")
+      .replace(/^-+|-+$/g, "");
+  }
+
+  function peerIdFor(channel){
+    return PREFIX + (slugify(channel) || "default");
+  }
+
+  function newId(){
+    const abc = "abcdefghijkmnopqrstuvwxyz23456789";
+    const r = crypto.getRandomValues(new Uint8Array(10));
+    let s = "";
+    for (let i = 0; i < 10; i++) s += abc[r[i] % abc.length];
+    return s;
+  }
+
+  function saveSettings(){
+    try {
+      localStorage.setItem("rx-settings", JSON.stringify({
+        channel: $("channel").value.trim(),
+        host: $("srvHost").value.trim(),
+        port: $("srvPort").value,
+        path: $("srvPath").value.trim(),
+        secure: $("srvSecure").checked,
+        noStun: $("noStun").checked
+      }));
+    } catch (_) {}
+  }
+
+  function loadSettings(){
+    let saved = null;
+    try { saved = JSON.parse(localStorage.getItem("rx-settings") || "null"); } catch (_) {}
+    if (saved){
+      $("channel").value = saved.channel || "";
+      $("srvHost").value = saved.host || "";
+      $("srvPort").value = saved.port || "";
+      $("srvPath").value = saved.path || "";
+      $("srvSecure").checked = !!saved.secure;
+      $("noStun").checked = (typeof saved.noStun === "boolean") ? saved.noStun : true;
+    }
+    ["channel","srvHost","srvPort","srvPath","srvSecure","noStun"].forEach((id) => {
+      $(id).addEventListener("input", saveSettings);
+      $(id).addEventListener("change", saveSettings);
+    });
+  }
+
+  function retryConnect(){
+    if (!S.want || S.retryTimer) return;
+    const delay = Math.min(20000, 2000 * Math.pow(2, Math.min(S.retry++, 4)));
+    log("Retrying in " + Math.round(delay / 1000) + "s…", "warn");
+    S.retryTimer = setTimeout(() => {
+      S.retryTimer = null;
+      if (!S.want) return;
+      if (S.peer){ try { S.peer.destroy(); } catch (_) {} S.peer = null; }
+      connect(true);
+    }, delay);
+  }
+
+  function watchPc(pc, tag){
+    if (!pc){ log(tag + ": no peerConnection handle", "warn"); return; }
+    // addEventListener, NEVER the on* properties: PeerJS owns those, and
+    // overwriting onicecandidate silently stops candidate relay.
+    pc.addEventListener("iceconnectionstatechange", () => log(tag + " ice: " + pc.iceConnectionState,
+      pc.iceConnectionState === "failed" ? "error" : "info"));
+    pc.addEventListener("connectionstatechange", () => log(tag + " pc: " + pc.connectionState,
+      pc.connectionState === "failed" ? "error" : "info"));
+    let cands = 0;
+    pc.addEventListener("icecandidate", (e) => {
+      if (!e.candidate){
+        log(tag + " cand: gathering complete — " + cands + " candidate(s)");
+        if (cands === 0){
+          log("NO ICE CANDIDATES: WebRTC has no usable network path on this machine. " +
+              "Usual causes — a WebRTC-blocking extension, a system proxy with " +
+              "'disable non-proxied UDP', or a chrome://flags WebRTC setting.", "error");
+        }
+        return;
+      }
+      cands++;
+      const c = e.candidate;
+      log(tag + " cand: " + c.type + "/" + c.protocol + " " + (c.address || "?"));
+    });
+    setTimeout(() => {
+      if (!pc) return;
+      log(tag + " after 5s -> signaling=" + pc.signalingState +
+          " ice=" + pc.iceConnectionState + " pc=" + pc.connectionState,
+          pc.iceConnectionState === "failed" ? "error" : "warn");
+    }, 5000);
+  }
+
+  /* ---------- diagnostics ---------- */
+
+  function loopbackTest(){
+    return new Promise((resolve) => {
+      const cfg = { iceServers: [] };
+      const a = new RTCPeerConnection(cfg);
+      const b = new RTCPeerConnection(cfg);
+      let done = false;
+      const finish = (ok, why) => {
+        if (done) return;
+        done = true;
+        try { a.close(); b.close(); } catch (_) {}
+        log("1) WebRTC loopback: " + (ok ? "OK" : "FAILED") + " — " + why, ok ? undefined : "error");
+        resolve(ok);
+      };
+      const timer = setTimeout(() => finish(false, "no data channel in 6s, ice=" + a.iceConnectionState), 6000);
+      a.onicecandidate = (e) => { if (e.candidate) b.addIceCandidate(e.candidate).catch(() => {}); };
+      b.onicecandidate = (e) => { if (e.candidate) a.addIceCandidate(e.candidate).catch(() => {}); };
+      b.ondatachannel = (e) => { e.channel.onopen = () => { clearTimeout(timer); finish(true, "data channel opened"); }; };
+      a.createDataChannel("probe");
+      a.createOffer()
+        .then((o) => a.setLocalDescription(o))
+        .then(() => b.setRemoteDescription(a.localDescription))
+        .then(() => b.createAnswer())
+        .then((ans) => b.setLocalDescription(ans))
+        .then(() => a.setRemoteDescription(b.localDescription))
+        .catch((err) => { clearTimeout(timer); finish(false, "negotiation threw: " + err.message); });
+    });
+  }
+
+  function socketTest(){
+    return new Promise((resolve) => {
+      const host = $("srvHost").value.trim();
+      if (!host){ log("2) signalling: no host set, would use the peerjs cloud"); return resolve(true); }
+      const port = parseInt($("srvPort").value, 10) || 443;
+      const path = $("srvPath").value.trim() || "/";
+      const base = path.endsWith("/") ? path : path + "/";
+      const url = ($("srvSecure").checked ? "wss" : "ws") + "://" + host + ":" + port +
+                  base + "peerjs?key=peerjs&id=diag" + Date.now() +
+                  "&token=" + Math.random().toString(36).slice(2);
+      let done = false;
+      const ws = new WebSocket(url);
+      const timer = setTimeout(() => {
+        if (done) return; done = true;
+        try { ws.close(); } catch (_) {}
+        log("2) signalling socket: no open in 4s — " + url, "error");
+        resolve(false);
+      }, 4000);
+      ws.onopen = () => {
+        if (done) return; done = true; clearTimeout(timer);
+        try { ws.close(); } catch (_) {}
+        log("2) signalling socket: OPEN — " + url);
+        resolve(true);
+      };
+      ws.onerror = () => {
+        if (done) return; done = true; clearTimeout(timer);
+        log("2) signalling socket: ERROR — " + url, "error");
+        resolve(false);
+      };
+    });
+  }
+
+  function stunTest(){
+    return new Promise((resolve) => {
+      let pc;
+      try { pc = new RTCPeerConnection({ iceServers: [{ urls: "stun:stun.l.google.com:19302" }] }); }
+      catch (e){ log("3) STUN: could not construct pc — " + e.message, "warn"); return resolve(false); }
+      let done = false;
+      const finish = (ok, why) => {
+        if (done) return; done = true;
+        try { pc.close(); } catch (_) {}
+        log("3) STUN reachability: " + why, ok ? undefined : "warn");
+        resolve(ok);
+      };
+      const timer = setTimeout(() => finish(false, "no reflexive candidate in 5s (STUN likely blocked)"), 5000);
+      pc.onicecandidate = (e) => {
+        if (e.candidate && e.candidate.type === "srflx"){
+          clearTimeout(timer);
+          finish(true, "got srflx from " + (e.candidate.address || "?"));
+        }
+      };
+      pc.createDataChannel("s");
+      pc.createOffer().then((o) => pc.setLocalDescription(o)).catch(() => {});
+    });
+  }
+
+  async function runDiag(){
+    log("---- diagnostics ----");
+    log("origin " + location.origin + " | secureContext " + window.isSecureContext);
+    log("ua " + navigator.userAgent);
+    try { await loopbackTest(); } catch (e) { log("loopback threw: " + e.message, "error"); }
+    try { await socketTest(); } catch (e) { log("socket test threw: " + e.message, "error"); }
+    try { await stunTest(); } catch (e) { log("stun test threw: " + e.message, "warn"); }
+    log("---- end diagnostics ----");
+  }
+
+  function peerOptions(){
+    const host = $("srvHost").value.trim();
+    const opts = { debug: 1 };
+    if (host){
+      opts.host = host;
+      opts.port = parseInt($("srvPort").value, 10) || 443;
+      opts.path = $("srvPath").value.trim() || "/";
+      opts.secure = $("srvSecure").checked;
+    }
+    if ($("noStun") && $("noStun").checked){
+      opts.config = { iceServers: [] };
+    }
+    return opts;
+  }
+
+  /* ---------- level meter ---------- */
+
+  function buildBars(){
+    const bars = $("bars");
+    bars.innerHTML = "";
+    for (let i = 0; i < 12; i++){
+      const el = document.createElement("i");
+      bars.appendChild(el);
+    }
+  }
+
+  function startMeter(stream){
+    stopMeter();
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    try {
+      S.ctx = new Ctx();
+      const src = S.ctx.createMediaStreamSource(stream);
+      const a = S.ctx.createAnalyser();
+      a.fftSize = 512;
+      src.connect(a);
+      S.analyser = a;
+      const buf = new Uint8Array(a.fftSize);
+      const nodes = $("bars").children;
+
+      (function tick(){
+        if (!S.analyser) return;
+        S.analyser.getByteTimeDomainData(buf);
+        let sum = 0;
+        for (let i = 0; i < buf.length; i++){
+          const v = (buf[i] - 128) / 128;
+          sum += v * v;
+        }
+        const rms = Math.sqrt(sum / buf.length);
+        const level = Math.min(1, rms * 4);
+        for (let i = 0; i < nodes.length; i++){
+          const gate = (i + 1) / nodes.length;
+          nodes[i].style.height = (6 + (level >= gate ? 20 : level * 12)) + "px";
+          nodes[i].style.background = level >= gate ? "var(--acc)" : "var(--acc-dim)";
+        }
+        $("levelText").textContent = level > 0.01 ? Math.round(level * 100) + "%" : "no signal";
+        S.raf = requestAnimationFrame(tick);
+      })();
+    } catch (err){
+      log("Meter unavailable: " + err.message, "warn");
+    }
+  }
+
+  function stopMeter(){
+    cancelAnimationFrame(S.raf);
+    S.analyser = null;
+    if (S.ctx){ try { S.ctx.close(); } catch (_) {} S.ctx = null; }
+    Array.from($("bars").children).forEach((el) => {
+      el.style.height = "6px";
+      el.style.background = "var(--acc-dim)";
+    });
+    $("levelText").textContent = "no signal";
+  }
+
+  /* ---------- connect ---------- */
+
+  function connect(auto){
+    const channel = $("channel").value.trim();
+    if (!channel){
+      log("Enter the channel name the transmitter is using.", "warn");
+      $("channel").focus();
+      return;
+    }
+
+    S.want = true;
+    if (!auto) S.retry = 0;
+    saveSettings();
+    const hostId = peerIdFor(channel);
+    $("connectBtn").disabled = true;
+    $("disconnectBtn").disabled = false;
+    setBadge("connecting", "Connecting…");
+    log('Looking for "' + hostId + '"…');
+
+    // Always pass an explicit id. PeerJS only hits the server's /peerjs/id
+    // endpoint when the id is omitted, and that endpoint is CORS-blocked.
+    const myId = "syntx-rx-" + newId();
+    const peer = new Peer(myId, peerOptions());
+    log("Our id: " + myId);
+    S.peer = peer;
+
+    peer.on("open", () => {
+      S.retry = 0;
+      const conn = peer.connect(hostId, { reliable:true });
+      S.conn = conn;
+      watchPc(conn.peerConnection, "conn");
+      conn.on("iceStateChanged", (st) => log("conn iceStateChanged: " + st,
+        st === "failed" ? "error" : "info"));
+
+      const wd = setTimeout(() => {
+        if (conn.open) return;
+        log("Data channel did not open in 10s — ICE is not completing.", "error");
+        retryConnect();
+      }, 10000);
+      conn.on("open", () => clearTimeout(wd));
+
+      conn.on("open", () => {
+        log("Handshake complete. Waiting for the audio stream…");
+        setBadge("connecting", "Waiting for audio…");
+      });
+      conn.on("close", () => {
+        log("Data channel closed.", "warn");
+        if (S.want) setBadge("idle", "Stream ended");
+      });
+      conn.on("error", (e) => log("Data channel error: " + e, "error"));
+    });
+
+    peer.on("call", (call) => {
+      log("Incoming call — answering without a mic.");
+      call.answer();          // no local stream
+      S.call = call;
+      watchPc(call.peerConnection, "rx");
+
+      call.on("stream", (stream) => {
+        const audio = $("audio");
+        audio.srcObject = stream;
+        audio.volume = parseFloat($("vol").value);
+        $("playBtn").disabled = false;
+
+        const go = () => {
+          audio.play().then(() => {
+            setBadge("live", "Receiving");
+            $("playBtn").textContent = "⏸ Pause";
+            log("Playing the incoming stream.");
+            startMeter(stream);
+          }).catch(() => {
+            setBadge("live", "Press Play");
+            $("playBtn").textContent = "▶ Play";
+            log("Autoplay was blocked — press Play.", "warn");
+            startMeter(stream);
+          });
+        };
+        go();
+      });
+
+      call.on("close", () => {
+        setBadge("idle", "Stream ended");
+        $("audio").srcObject = null;
+        $("playBtn").disabled = true;
+        stopMeter();
+        log("The transmitter ended the stream.");
+      });
+
+      call.on("error", (e) => log("Call error: " + e.type, "error"));
+    });
+
+    peer.on("error", (err) => {
+      const type = err.type || "unknown";
+      const msg = err.message || "(no message)";
+      if (type === "unavailable-id"){
+        log("Our own id collided — retrying with a fresh one.", "warn");
+        retryConnect();
+      } else if (type === "peer-unavailable"){
+        setBadge("error", "Nobody there");
+        log("No peer at " + hostId + " (" + type + "). Is the transmitter live on that code?", "warn");
+        retryConnect();
+      } else if (type === "network" || type === "server-error" || type === "socket-error"){
+        setBadge("error", "Signalling down");
+        log("Broker error: " + type + " — " + msg, "error");
+        retryConnect();
+      } else if (type === "browser-incompatible"){
+        setBadge("error", "Browser unsupported");
+        log("This browser has no WebRTC support.", "error");
+      } else {
+        log("Peer error: " + type + " — " + msg, "error");
+      }
+    });
+
+    peer.on("disconnected", () => {
+      if (!S.want || S.peer !== peer) return;
+      log("Signalling socket dropped — audio stays up, reconnecting.", "warn");
+      try { peer.reconnect(); } catch (e) { log("reconnect threw: " + e.message, "warn"); }
+    });
+  }
+
+  function disconnect(){
+    S.want = false;
+    S.retry = 0;
+    if (S.retryTimer){ clearTimeout(S.retryTimer); S.retryTimer = null; }
+    if (S.call){ try { S.call.close(); } catch (_) {} S.call = null; }
+    if (S.conn){ try { S.conn.close(); } catch (_) {} S.conn = null; }
+    if (S.peer){ try { S.peer.destroy(); } catch (_) {} S.peer = null; }
+
+    const audio = $("audio");
+    audio.pause();
+    audio.srcObject = null;
+    $("playBtn").disabled = true;
+    stopMeter();
+    $("connectBtn").disabled = false;
+    $("disconnectBtn").disabled = true;
+    setBadge("idle", "Idle");
+    log("Disconnected.");
+  }
+
+  /* ---------- wiring ---------- */
+
+  $("connectBtn").addEventListener("click", connect);
+  $("disconnectBtn").addEventListener("click", disconnect);
+
+  $("playBtn").addEventListener("click", () => {
+    const audio = $("audio");
+    if (!audio.srcObject) return;
+    if (audio.paused){
+      audio.play().catch((e) => log("Play failed: " + e.message, "error"));
+      $("playBtn").textContent = "⏸ Pause";
+    } else {
+      audio.pause();
+      $("playBtn").textContent = "▶ Play";
+    }
+  });
+
+  $("vol").addEventListener("input", (e) => {
+    $("audio").volume = parseFloat(e.target.value);
+  });
+
+  window.addEventListener("beforeunload", () => {
+    if (S.peer) try { S.peer.destroy(); } catch (_) {}
+  });
+
+  $("diagBtn").addEventListener("click", runDiag);
+
+  loadSettings();
+  buildBars();
+  log("Receiver ready. Paste the room code and press Connect.");
+})();
+</script>
+</body>
+</html>
